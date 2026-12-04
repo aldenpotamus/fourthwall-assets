@@ -390,16 +390,17 @@
     </div>
 </body>
 <script>
-    // LOCAL DEV
-    // fetch('./build_guide/build-defs.json').then((response) => response.json()).then((json) => { builds = json; });
-    // fetch('./build_guide/build-dna.json').then((response) => response.json()).then((json) => { perks_dna = json; });
-    // fetch('./build_guide/build-seed-pixels.json').then((response) => response.json()).then((json) => { seedPixels = json; });
-    // fetch('./build_guide/perk-locations.json').then((response) => response.json()).then((json) => { perkLocations = json; });
-
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/build-defs.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { builds = json; });
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/build-dna.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perks_dna = json; });
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/build-seed-pixels.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { seedPixels = json; });
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/perk-locations.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perkLocations = json; });
+    // Data base by hostname: same-origin JSON on localhost (docker-compose / any local server),
+    // upstream raw.githubusercontent.com everywhere else — production runs the page embedded on
+    // fourthwall.com, where a relative ./build_guide path would 404. No manual swap needed.
+    // Caveat: serving this repo over a LAN IP selects the remote base; use localhost for dev.
+    const dataBase = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+        ? './build_guide'
+        : 'https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide';
+    fetch(dataBase + '/build-defs.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { builds = json; });
+    fetch(dataBase + '/build-dna.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perks_dna = json; });
+    fetch(dataBase + '/build-seed-pixels.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { seedPixels = json; });
+    fetch(dataBase + '/perk-locations.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perkLocations = json; });
 
     const queryString = window.location.search;
     const urlParams = new URLSearchParams(queryString);
