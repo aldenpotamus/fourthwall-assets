@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <style>
     #main {
         position: relative;
@@ -367,6 +368,86 @@
     .not-selected .watch-button {
         transition: all 0.5s ease-in-out;
     }
+
+    #shot-bar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin-bottom: 10px;
+    }
+
+    #shot-bar button {
+        font-size: 1.1rem;
+        font-weight: bolder;
+        border-radius: 12px;
+        border: 1px solid black;
+        background-color: #1aff00;
+        cursor: pointer;
+        padding: 6px 16px;
+    }
+
+    #shot-bar button:disabled {
+        opacity: 0.35;
+        cursor: default;
+    }
+
+    #shot-bar .danger {
+        background-color: #ff4d4d;
+    }
+
+    #shot-counter {
+        font-weight: bolder;
+        min-width: 70px;
+        text-align: center;
+    }
+
+    #shot-persist-note {
+        font-size: 0.8rem;
+        font-style: italic;
+        opacity: 0.7;
+    }
+
+    #shot-strip {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+    }
+
+    #shot-strip .thumb {
+        position: relative;
+        cursor: pointer;
+        border: 3px solid transparent;
+        border-radius: 6px;
+    }
+
+    #shot-strip .thumb.active {
+        border-color: #1aff00;
+    }
+
+    #shot-strip .thumb img {
+        width: 150px;
+        height: 85px;
+        object-fit: cover;
+        display: block;
+        border: 1px solid black;
+    }
+
+    #shot-strip .thumb .del {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        background: #ff4d4d;
+        border: 1px solid black;
+        color: black;
+        font-weight: bolder;
+        cursor: pointer;
+        border-radius: 6px;
+        padding: 0 6px;
+        line-height: 1.4;
+    }
 </style>
 <body>
     <div id="main">
@@ -374,15 +455,24 @@
         <div id="missing-perks"></div>
         <div><a href="/pages/build-guide-all">Browse Build Guides Here</a></div>
         <canvas id="uploaded-file"></canvas>
-        <div style="text-align: center;">Supported resolution heights are 1440 (200% UI), 1080 (150% UI), 720 (100% UI), non-16:9 aspect ratios are experimental.<br>
+        <div style="text-align: center;">Supported resolution heights are 2160 (200% UI), 1440 (200% UI), 1080 (150% UI), 720 (100% UI), non-16:9 aspect ratios are experimental.<br>
         Add <b>&#x0022?no-strict&#x0022</b> to the URL if using modded perk locations (like random perks).<br>
         For a sample screenshot to test with, download <a href="https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/assets/build_guide_support/sample.png">this image</a>.<br>
         <a href ="https://forms.gle/2UUt6Jb9KvKQr4C19">Submit your own builds here!</a> or <a href="https://forms.gle/WwBPZTSBUUcXpPoP9">Report an issue here.</a></div>
         
         <label for="file-upload" class="custom-file-upload">
-            Upload Screenshot of Perks Panel
+            Upload Screenshot(s) of Perks Panel — up to 6 saved
         </label>
-        <input id="file-upload" type="file" onchange="onFileSelected(event)">
+        <input id="file-upload" type="file" multiple onchange="onFileSelected(event)">
+        <div id="shot-bar">
+            <button id="shot-prev" type="button" title="Previous screenshot">&#9664;</button>
+            <span id="shot-counter">0 / 0</span>
+            <button id="shot-next" type="button" title="Next screenshot">&#9654;</button>
+            <button id="shot-remove" type="button" class="danger" title="Remove current screenshot">Remove</button>
+            <button id="shot-clear" type="button" class="danger" title="Clear all screenshots">Clear all</button>
+            <span id="shot-persist-note"></span>
+        </div>
+        <div id="shot-strip"></div>
         <!-- <canvas style="display: none;"></canvas> -->
         <img id="myimage" style="display: none;">
         <div id="perk-grid"></div>
@@ -390,16 +480,19 @@
     </div>
 </body>
 <script>
-    // LOCAL DEV
-    // fetch('./build_guide/build-defs.json').then((response) => response.json()).then((json) => { builds = json; });
-    // fetch('./build_guide/build-dna.json').then((response) => response.json()).then((json) => { perks_dna = json; });
-    // fetch('./build_guide/build-seed-pixels.json').then((response) => response.json()).then((json) => { seedPixels = json; });
-    // fetch('./build_guide/perk-locations.json').then((response) => response.json()).then((json) => { perkLocations = json; });
-
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/build-defs.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { builds = json; });
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/build-dna.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perks_dna = json; });
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/build-seed-pixels.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { seedPixels = json; });
-    fetch('https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide/perk-locations.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perkLocations = json; });
+    // Data base by hostname: same-origin JSON on localhost (docker-compose / any local server),
+    // upstream raw.githubusercontent.com everywhere else — production runs the page embedded on
+    // fourthwall.com, where a relative ./build_guide path would 404. No manual swap needed.
+    // Caveat: serving this repo over a LAN IP selects the remote base; use localhost for dev.
+    const dataBase = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+        ? './build_guide'
+        : 'https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide';
+    const dataReady = Promise.all([
+        fetch(dataBase + '/build-defs.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { builds = json; }),
+        fetch(dataBase + '/build-dna.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perks_dna = json; }),
+        fetch(dataBase + '/build-seed-pixels.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { seedPixels = json; }),
+        fetch(dataBase + '/perk-locations.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perkLocations = json; })
+    ]);
 
     const queryString = window.location.search;
     const urlParams = new URLSearchParams(queryString);
@@ -422,6 +515,9 @@
         },
         720: {
             width: 1280
+        },
+        2160: {   // local addition: 4K@200% capture — grid scales exactly 1.5x from 1440 calibration (verified in-browser)
+            width: 3840
         }
     }
 
@@ -508,9 +604,14 @@
 
     var imageScaler = 1;
     var imageShift = 0;
+    // Lattice the sampler walks, set per recognition pass by recognizeImage():
+    // CUR_XOFF/CUR_YOFF are the already-converted cell origins, CUR_SEED_SCALE scales seed offsets.
+    var CUR_XOFF = xOffsets;
+    var CUR_YOFF = yOffsets;
+    var CUR_SEED_SCALE = 1;
     function getPerkPixel(ctx, x, y, xSeed, ySeed) {        
-        var xToGet = ((xOffsets[x]+xSeed)*imageScaler);
-        var yToGet = (yOffsets[y]+ySeed)*imageScaler
+        var xToGet = CUR_XOFF[x] + xSeed*CUR_SEED_SCALE;
+        var yToGet = CUR_YOFF[y] + ySeed*CUR_SEED_SCALE
         pixelData = ctx.getImageData(xToGet, yToGet, 1, 1);
         
         if(debug) {
@@ -534,7 +635,7 @@
         return d;
     }
 
-    function identifyPerk(ctx, x, y) {
+    function identifyPerk(ctx, x, y, loose) {
         var dna = extractDNA(ctx, x, y);
         
         var options = [];
@@ -544,7 +645,7 @@
             options.push({'name': perks_dna[dnaKey], 'dist': distance})
         });
 
-        if(strict) {
+        if(strict && !loose) {
             var newFinalOptions = [];
             options.forEach(option => {
                 if(perkLocations[option.name].includes(x+","+y))
@@ -562,7 +663,7 @@
             console.log(options);
         }
 
-        return [options[0].name, options.map((x) => x.name).join(',')];    
+        return [options[0].name, options.map((x) => x.name).join(','), options[0].dist];
     }
 
     function setSizeProps(event) {
@@ -596,23 +697,152 @@
     window.addEventListener("resize", setSizeProps);
     window.addEventListener("scroll", setSizeProps);
 
+    const MAX_SHOTS = 6;
+    var shots = [];
+    var currentShot = -1;
+    var shotDB = null;
+
+    function openShotDB() {
+        return new Promise(function(resolve) {
+            try {
+                if (!window.indexedDB) { shotDB = null; resolve(); return; }
+                var req = indexedDB.open('fw-build-guide-shots', 1);
+                req.onupgradeneeded = function(e) {
+                    var db = e.target.result;
+                    if (!db.objectStoreNames.contains('shots')) db.createObjectStore('shots', { keyPath: 'id' });
+                };
+                req.onsuccess = function(e) { shotDB = e.target.result; resolve(); };
+                req.onerror = function(e) { shotDB = null; resolve(); };
+            } catch (e) { shotDB = null; resolve(); }
+        });
+    }
+
+    function dbAll() {
+        return new Promise(function(resolve) {
+            if (!shotDB) { resolve([]); return; }
+            var r = shotDB.transaction('shots').objectStore('shots').getAll();
+            r.onsuccess = function() { resolve(r.result || []); };
+            r.onerror = function() { resolve([]); };
+        });
+    }
+    function runShotTx(op) {
+        if (!shotDB) return;
+        try {
+            var tx = shotDB.transaction('shots', 'readwrite');
+            // Private/incognito windows or exhausted quotas abort the write, and an evicted/closed
+            // connection makes transaction() throw synchronously. Swallow both: the in-memory shots
+            // array keeps the gallery UI working, persistence is best-effort.
+            tx.onerror = function(e) { e.preventDefault(); };
+            tx.onabort = function() {};
+            op(tx.objectStore('shots'));
+        } catch (e) { /* persistence unavailable this session; already noted by the shot bar */ }
+    }
+    function dbPut(shot) { runShotTx(function(store) { store.put(shot); }); }
+    function dbDelete(id) { runShotTx(function(store) { store.delete(id); }); }
+    function dbClearShots() { runShotTx(function(store) { store.clear(); }); }
+
     function onFileSelected(event) {
-        var selectedFile = event.target.files[0];
-        var reader = new FileReader();
+        var files = Array.from(event.target.files || []);
+        event.target.value = '';
+        files.forEach(function(file) {
+            var reader = new FileReader();
+            reader.onload = function(e) {
+                addShot({ id: Date.now() + '-' + Math.random().toString(36).slice(2), name: file.name, addedAt: Date.now(), dataUrl: e.target.result });
+            };
+            reader.readAsDataURL(file);
+        });
+    }
 
+    function addShot(shot) {
+        if (shots.length >= MAX_SHOTS) { window.alert('Screenshot limit is ' + MAX_SHOTS + '. Remove one first.'); return; }
+        if (shots.some(function(s) { return s.dataUrl === shot.dataUrl; })) return;
+        shots.push(shot);
+        dbPut(shot);
+        showShot(shots.length - 1);
+    }
+
+    function removeShot(id) {
+        var idx = shots.findIndex(function(s) { return s.id === id; });
+        if (idx === -1) return;
+        shots.splice(idx, 1);
+        dbDelete(id);
+        if (!shots.length) { currentShot = -1; clearRecognition(); renderShotBar(); return; }
+        showShot(Math.min(idx, shots.length - 1));
+    }
+
+    function clearShots() {
+        dbClearShots();
+        shots = [];
+        currentShot = -1;
+        clearRecognition();
+        renderShotBar();
+    }
+
+    function clearRecognition() {
+        var canvas = document.querySelector('canvas');
+        var ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        document.getElementById('perk-grid').innerHTML = '';
+        document.getElementById('build-options').innerHTML = '';
+        document.getElementById('missing-perks').innerHTML = '';
+        selectedElement = null;
+        document.getElementById("myimage").removeAttribute('src');
+    }
+
+    function showShot(index) {
+        if (!shots.length) { currentShot = -1; clearRecognition(); renderShotBar(); return; }
+        currentShot = ((index % shots.length) + shots.length) % shots.length;
+        renderShotBar();
+        var shot = shots[currentShot];
         var imgtag = document.getElementById("myimage");
-        imgtag.title = selectedFile.name;
-
-        reader.onload = function(event) {
-            imgtag.src = event.target.result;
+        imgtag.title = shot.name;
+        var loader = new Image();
+        loader.onload = function() {
+            imgtag.src = shot.dataUrl;
+            recognizeImage(loader);
         };
+        loader.onerror = function() {
+            window.alert('Stored screenshot "' + shot.name + '" failed to load; removing it.');
+            removeShot(shot.id);
+        };
+        loader.src = shot.dataUrl;
+    }
 
-        imgtag.onload = function() {
+    function renderShotBar() {
+        document.getElementById('shot-counter').innerText = (currentShot >= 0 ? (currentShot + 1) : 0) + ' / ' + shots.length;
+        document.getElementById('shot-prev').disabled = shots.length < 2;
+        document.getElementById('shot-next').disabled = shots.length < 2;
+        document.getElementById('shot-remove').disabled = shots.length === 0;
+        document.getElementById('shot-clear').disabled = shots.length === 0;
+        var strip = document.getElementById('shot-strip');
+        strip.innerHTML = '';
+        shots.forEach(function(s, i) {
+            var thumb = document.createElement('div');
+            thumb.className = 'thumb' + (i === currentShot ? ' active' : '');
+            thumb.title = s.name;
+            var im = document.createElement('img');
+            im.src = s.dataUrl;
+            thumb.appendChild(im);
+            var del = document.createElement('button');
+            del.className = 'del';
+            del.innerHTML = '&#10005;';
+            del.title = 'Remove this screenshot';
+            del.addEventListener('click', function(e) { e.stopPropagation(); removeShot(s.id); });
+            thumb.appendChild(del);
+            thumb.addEventListener('click', function() { showShot(i); });
+            strip.appendChild(thumb);
+        });
+    }
+
+    function recognizeImage(image) {
+            if (typeof perks_dna === 'undefined' || typeof seedPixels === 'undefined' || typeof perkLocations === 'undefined') {
+                document.getElementById('shot-persist-note').innerText = 'perk data failed to load; screenshots shown without recognition';
+                return;
+            }
             const canvas = document.querySelector('canvas');
             const ctx = canvas.getContext("2d", { willReadFrequently: true });
             
             // Get the image element
-            const image = document.getElementById('myimage');
             var imgWidth = image.width;
             var imgHeight = image.height;
             canvas.width = parseInt(supportedResolutions[imgHeight] ? supportedResolutions[imgHeight].width : image.widt);
@@ -633,13 +863,82 @@
                           canvas.width,                     // Dest Width
                           canvas.height)                    // Dest Height
 
+            // Candidate lattices. The game renders the perk grid at ABSOLUTE pixels
+            // (UI200% -> 136px pitch), independent of the in-game resolution, so the same
+            // 3840x2160 screenshot can sit on two different grids:
+            //  - whole-screen upscale of a 2560x1440@200% game frame: everything x1.5
+            //  - a native 3840x2160@200% game frame: pitch stays 136, the 200%-calibrated
+            //    panel is center-anchored, i.e. shifted by half the resolution delta (+640,+360).
+            // Recognize on every candidate and keep the pass whose 40 picks are most unique;
+            // a wrong lattice collapses into duplicate pick names.
+            var lattices = [{ xo: xOffsets.map(function(v){return v*imageScaler;}),
+                              yo: yOffsets.map(function(v){return v*imageScaler;}),
+                              ss: imageScaler }];
+            if (imgHeight === 2160) {
+                lattices.push({ xo: xOffsets.map(function(v){return v+640;}),
+                                yo: yOffsets.map(function(v){return v+360;}),
+                                ss: 1, native: true, dx: 640, dy: 360 });
+            }
+            function runPass(l, loose) {
+                CUR_XOFF = l.xo; CUR_YOFF = l.yo; CUR_SEED_SCALE = l.ss;
+                var res = [];
+                for (var gy = 0; gy < 5; gy++)
+                    for (var gx = 0; gx < 8; gx++)
+                        res.push(identifyPerk(ctx, gx, gy, loose));
+                var seen = {};
+                var avg = 0;
+                res.forEach(function(r) { seen[r[0]] = 1; avg += r[2]; });
+                return { res: res, uniq: Object.keys(seen).length, avg: Math.round(avg/40*10)/10 };
+            }
+            var bestResults = null, bestScore = -1, bestAvg = Infinity, bestLoose = false, bestLattice = null;
+            function consider(l, pass, loose) {
+                if (pass.uniq > bestScore ||
+                    (pass.uniq === bestScore && bestLoose && !loose) ||
+                    (pass.uniq === bestScore && loose === bestLoose && pass.avg < bestAvg - 1)) {
+                    bestScore = pass.uniq; bestAvg = pass.avg; bestLoose = loose;
+                    bestResults = pass.res; bestLattice = l;
+                }
+            }
+            lattices.forEach(function(l) {
+                var strictPass = runPass(l, false);
+                consider(l, strictPass, false);
+                // The strict pass only accepts perks the current perk-locations.json allows
+                // in each slot. A build from an older game version (or a modded run) has
+                // perks in slots the current data forbids and collapses into duplicated
+                // names - the author's own sample.png does. Retry the same lattice
+                // unfiltered and prefer its picks only when they are strictly more unique;
+                // a working capture keeps the strict result untouched.
+                if (strictPass.uniq < 40) consider(l, runPass(l, true), true);
+            });
+            var gridResults = bestResults;
+            if (bestLattice && !bestLattice.native) {
+                CUR_XOFF = bestLattice.xo; CUR_YOFF = bestLattice.yo; CUR_SEED_SCALE = bestLattice.ss;
+            }
+            if (bestLoose)
+                console.log('perk-locations filter collapsed this build; used unfiltered recognition (see console)');
+
+            // The perk-grid overlay and the fixed 1000x564 canvas CSS are calibrated for a
+            // 2560x1440 buffer (upscaled 4K stays aligned only because its lattice is
+            // proportional: 136/2560 == 204/3840). A native-4K grid sits at absolute pixels
+            // and would show misaligned on the 3840-wide canvas. When the native lattice
+            // wins, re-display the shot as the exact 2560x1440 crop window the native grid
+            // occupies: pure pixel TRANSLATION (drawImage source-rect 1:1, no scaling), so
+            // buffer geometry and overlay alignment are identical to a 1440 capture.
+            // Sampling already happened on the full frame; the crop covers every read point.
+            if (bestLattice && bestLattice.native) {
+                canvas.width = 2560;
+                canvas.height = 1440;
+                ctx.drawImage(image, bestLattice.dx, bestLattice.dy, 2560, 1440, 0, 0, 2560, 1440);
+                CUR_XOFF = xOffsets; CUR_YOFF = yOffsets; CUR_SEED_SCALE = 1;
+            }
+
             const perkGrid = document.getElementById('perk-grid');
             perkGrid.innerHTML = '';
             
             var perkNumber = 0;
             for(var y = 0; y < 5; y++) {
                 for(var x = 0; x < 8; x++) {
-                    var result = identifyPerk(ctx, x, y);
+                    var result = gridResults[perkNumber];
                     var perk = result[0];
                     var options = result[1];
 
@@ -699,13 +998,37 @@
                 } 
             }
 
+            selectedElement = null;
+            document.getElementById('missing-perks').innerHTML = '';
             displayBuildOptions();
-        }
-
-        reader.readAsDataURL(selectedFile);
     }
 
+    document.getElementById('shot-prev').addEventListener('click', function() { if (shots.length) showShot(currentShot - 1); });
+    document.getElementById('shot-next').addEventListener('click', function() { if (shots.length) showShot(currentShot + 1); });
+    document.getElementById('shot-remove').addEventListener('click', function() { if (currentShot >= 0 && currentShot < shots.length) removeShot(shots[currentShot].id); });
+    document.getElementById('shot-clear').addEventListener('click', clearShots);
+
+    openShotDB().then(function() {
+        if (!shotDB) document.getElementById('shot-persist-note').innerText = 'saving needs https or localhost';
+        dbAll().then(function(stored) {
+            stored.sort(function(a, b) { return (a.addedAt || 0) - (b.addedAt || 0); });
+            stored.slice(0, MAX_SHOTS).forEach(function(s) { shots.push(s); });
+            if (stored.length > MAX_SHOTS) stored.slice(MAX_SHOTS).forEach(function(s) { dbDelete(s.id); });
+            // Recognizing a stored shot reads perks_dna/seedPixels/perkLocations/builds. In production
+            // the IndexedDB round-trip can beat the four no-store JSON fetches, so restore only after
+            // dataReady resolves. On data failure the shots still render, without recognition.
+            dataReady.then(function() {
+                if (shots.length) showShot(shots.length - 1);
+                else renderShotBar();
+            }).catch(function() {
+                renderShotBar();
+                document.getElementById('shot-persist-note').innerText = 'perk data failed to load; screenshots shown without recognition';
+            });
+        });
+    });
+
     function displayBuildOptions() {
+        if (typeof builds === 'undefined') return;
         var buildButtons = [];
         
         perks = document.getElementById('perk-grid');
