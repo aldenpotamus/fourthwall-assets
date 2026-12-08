@@ -725,9 +725,21 @@
             r.onerror = function() { resolve([]); };
         });
     }
-    function dbPut(shot) { if (shotDB) shotDB.transaction('shots', 'readwrite').objectStore('shots').put(shot); }
-    function dbDelete(id) { if (shotDB) shotDB.transaction('shots', 'readwrite').objectStore('shots').delete(id); }
-    function dbClearShots() { if (shotDB) shotDB.transaction('shots', 'readwrite').objectStore('shots').clear(); }
+    function runShotTx(op) {
+        if (!shotDB) return;
+        try {
+            var tx = shotDB.transaction('shots', 'readwrite');
+            // Private/incognito windows or exhausted quotas abort the write, and an evicted/closed
+            // connection makes transaction() throw synchronously. Swallow both: the in-memory shots
+            // array keeps the gallery UI working, persistence is best-effort.
+            tx.onerror = function(e) { e.preventDefault(); };
+            tx.onabort = function() {};
+            op(tx.objectStore('shots'));
+        } catch (e) { /* persistence unavailable this session; already noted by the shot bar */ }
+    }
+    function dbPut(shot) { runShotTx(function(store) { store.put(shot); }); }
+    function dbDelete(id) { runShotTx(function(store) { store.delete(id); }); }
+    function dbClearShots() { runShotTx(function(store) { store.clear(); }); }
 
     function onFileSelected(event) {
         var files = Array.from(event.target.files || []);
