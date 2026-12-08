@@ -487,10 +487,12 @@
     const dataBase = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
         ? './build_guide'
         : 'https://raw.githubusercontent.com/aldenpotamus/fourthwall-assets/main/build_guide';
-    fetch(dataBase + '/build-defs.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { builds = json; });
-    fetch(dataBase + '/build-dna.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perks_dna = json; });
-    fetch(dataBase + '/build-seed-pixels.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { seedPixels = json; });
-    fetch(dataBase + '/perk-locations.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perkLocations = json; });
+    const dataReady = Promise.all([
+        fetch(dataBase + '/build-defs.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { builds = json; }),
+        fetch(dataBase + '/build-dna.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perks_dna = json; }),
+        fetch(dataBase + '/build-seed-pixels.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { seedPixels = json; }),
+        fetch(dataBase + '/perk-locations.json', {cache: "no-store"}).then((response) => response.json()).then((json) => { perkLocations = json; })
+    ]);
 
     const queryString = window.location.search;
     const urlParams = new URLSearchParams(queryString);
@@ -821,6 +823,10 @@
     }
 
     function recognizeImage(image) {
+            if (typeof perks_dna === 'undefined' || typeof seedPixels === 'undefined' || typeof perkLocations === 'undefined') {
+                document.getElementById('shot-persist-note').innerText = 'perk data failed to load; screenshots shown without recognition';
+                return;
+            }
             const canvas = document.querySelector('canvas');
             const ctx = canvas.getContext("2d", { willReadFrequently: true });
             
@@ -996,12 +1002,21 @@
             stored.sort(function(a, b) { return (a.addedAt || 0) - (b.addedAt || 0); });
             stored.slice(0, MAX_SHOTS).forEach(function(s) { shots.push(s); });
             if (stored.length > MAX_SHOTS) stored.slice(MAX_SHOTS).forEach(function(s) { dbDelete(s.id); });
-            if (shots.length) showShot(shots.length - 1);
-            else renderShotBar();
+            // Recognizing a stored shot reads perks_dna/seedPixels/perkLocations/builds. In production
+            // the IndexedDB round-trip can beat the four no-store JSON fetches, so restore only after
+            // dataReady resolves. On data failure the shots still render, without recognition.
+            dataReady.then(function() {
+                if (shots.length) showShot(shots.length - 1);
+                else renderShotBar();
+            }).catch(function() {
+                renderShotBar();
+                document.getElementById('shot-persist-note').innerText = 'perk data failed to load; screenshots shown without recognition';
+            });
         });
     });
 
     function displayBuildOptions() {
+        if (typeof builds === 'undefined') return;
         var buildButtons = [];
         
         perks = document.getElementById('perk-grid');
